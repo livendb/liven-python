@@ -6,6 +6,7 @@ dist/
 build/
 *.egg
 *.whl
+*.egg-info/
 
 # IDE
 .idea/
