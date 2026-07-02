@@ -3,13 +3,13 @@ requires = ["setuptools>=64", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "livendb-liven-client"
+name = "liven-client"
 version = "0.0.1"
-description = "LivenDB Python client — native wire protocol"
+description = "LivenDB Python client"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.9"
-keywords = ["liven", "database", "client", "wire-protocol", "msgpack", "realtime"]
+keywords = ["liven", "database", "client", "storage", "streaming", "realtime"]
 authors = [
     { name = "LivenDB", email = "team@livendb.com" },
 ]
