@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "livendb-liven-client"
+version = "0.0.1"
+description = "LivenDB Python client — native wire protocol"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+keywords = ["liven", "database", "client", "wire-protocol", "msgpack", "realtime"]
+authors = [
+    { name = "LivenDB", email = "team@livendb.com" },
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Database",
+]
+
+dependencies = [
+    "msgpack>=1.0.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["liven_py*"]
