@@ -3,7 +3,7 @@
 [![PyPI version](https://img.shields.io/pypi/v/liven-client?logo=pypi)](https://pypi.org/project/liven-client/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Python client SDK for [LivenDB](https://livendb.com) — communicates over the native TCP wire protocol using msgpack frames.
+Python client SDK for [LivenDB](https://livendb.com)
 
 ```python
 from liven_py import LivenClient, Pipeline, Filter
