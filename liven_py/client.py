@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 from . import query as Q
 from .protocol import encode_frame, read_frame
 from .query import Filter, Pipeline
-from .types import LivenFrame, LivenRecord
+from .types import LivenFrame, LivenRecord, MemoryInput
 
 
 class LivenClient:
@@ -130,6 +130,22 @@ class LivenClient:
     ) -> List[LivenRecord]:
         return self.query(Q.upsert_batch(stream, batch))
 
+    # ─── Agent memory ─────────────────────────────────────────────────
+
+    def remember(self, stream: str, memory: MemoryInput) -> List[LivenRecord]:
+        return self.query(Q.remember(stream, memory))
+
+    def recall(
+        self, stream: str, embedding: List[float], k: int
+    ) -> List[LivenRecord]:
+        return self.query(Q.recall(stream, embedding, k))
+
+    def forget(self, stream: str, memory_id: str) -> List[LivenRecord]:
+        return self.query(Q.forget(stream, memory_id))
+
+    def history(self, stream: str) -> List[LivenRecord]:
+        return self.query(Pipeline.from_stream(stream).history().build())
+
     # ─── Metadata ─────────────────────────────────────────────────────
 
     def streams(self) -> List[LivenRecord]:
@@ -193,6 +209,15 @@ class LivenClient:
             .build()
         )
 
+    def vector_search(
+        self, stream: str, field: str, query_vector: List[int], top_k: int
+    ) -> List[LivenRecord]:
+        return self.query(
+            Pipeline.from_stream(stream)
+            .vector_search(field, query_vector, top_k)
+            .build()
+        )
+
     def enrich(
         self, stream: str, source_stream: str, join_key: str
     ) -> List[LivenRecord]:
@@ -222,6 +247,20 @@ class LivenClient:
         return self.query(
             Pipeline.from_stream(stream).sequence(steps, within_ms).build()
         )
+
+    # ─── Administration ───────────────────────────────────────────────
+
+    def explain(self, dsl: str) -> List[LivenRecord]:
+        return self.query(Q.explain(dsl))
+
+    def backup(self, name: str) -> List[LivenRecord]:
+        return self.query(Q.backup(name))
+
+    def shred_tenant(self, tenant: str) -> List[LivenRecord]:
+        return self.query(Q.shred_tenant(tenant))
+
+    def rotate_tenant_key(self, tenant: str) -> List[LivenRecord]:
+        return self.query(Q.rotate_tenant_key(tenant))
 
     # ─── Pipeline execution ───────────────────────────────────────────
 

@@ -17,7 +17,7 @@ Usage::
 from . import query as Q
 from .client import LivenClient
 from .query import FieldFilter, Filter, Pipeline
-from .types import DataValue, LivenFrame, LivenRecord
+from .types import DataValue, LivenFrame, LivenRecord, MemoryInput
 
 __all__ = [
     "LivenClient",
@@ -28,4 +28,5 @@ __all__ = [
     "LivenRecord",
     "LivenFrame",
     "DataValue",
+    "MemoryInput",
 ]

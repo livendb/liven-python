@@ -134,7 +134,53 @@ client.run_delete(
 )
 ```
 
-### 8. Live Subscriptions
+### 8. Agent Memory
+
+Memory commands work on the default namespace; the stream is usually `memories`.
+Pass embeddings from your own model as a list of floats.
+
+```python
+# Remember (id is optional)
+client.remember("memories", {
+    "id": "m1",
+    "text": "prefers email",
+    "embedding": [0.12, -0.4, 0.33],
+    "metadata": {"user": "u_123"},
+    "ttl": 86_400_000,  # optional, milliseconds
+})
+
+# Recall by meaning (best first, each hit carries _score)
+hits = client.recall("memories", [0.12, -0.4, 0.33], 5)
+
+# Recall, then filter and limit with the Pipeline builder
+for_user = client.run(
+    Pipeline.from_stream("memories")
+        .recall([0.12, -0.4, 0.33], 20)
+        .filter(Filter.field("metadata.user").eq("u_123"))
+        .limit(5)
+)
+
+# Versions of a memory, including the forget tombstone
+versions = client.history("memories")
+
+# Forget a memory
+client.forget("memories", "m1")
+```
+
+### 9. Vector Search
+
+```python
+# Keep records above a cosine threshold
+client.vector_filter("documents", "embedding", [12, -5, 9], 0.8)
+
+# Top-k most similar records, ordered best first with _score
+client.vector_search("documents", "embedding", [12, -5, 9], 10)
+```
+
+Vector stages take int8 values (`-128..127`). For `f32` embeddings, use agent
+memory `recall()` instead.
+
+### 10. Live Subscriptions
 
 ```python
 client.run_listen(
@@ -142,14 +188,28 @@ client.run_listen(
 )
 ```
 
-### 9. Metadata
+### 11. Administration
+
+```python
+# Hot backup into the configured backup root (admin)
+client.backup("nightly")
+
+# Explain a query without running it
+plan = client.explain('from("events") | limit(10)')
+
+# Tenant key rotation and irreversible erasure (admin)
+client.rotate_tenant_key("acme")
+client.shred_tenant("acme")
+```
+
+### 12. Metadata
 
 ```python
 streams = client.streams()
 status = client.status()
 ```
 
-### 10. Raw DSL
+### 13. Raw DSL
 
 ```python
 results = client.query('from("users") | count()')

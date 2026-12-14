@@ -271,5 +271,9 @@ FilterExpr = Dict[str, Any]
 # Pipeline stage
 PipelineStage = Dict[str, Any]
 
+# Memory record input for ``LivenClient.remember``.
+# Fields: text (required), embedding (required, List[float]), id, metadata, ttl (ms).
+MemoryInput = Dict[str, Any]
+
 # Aggregate strategies
 AggregateStrategy = str  # "count" | "sum" | "avg"

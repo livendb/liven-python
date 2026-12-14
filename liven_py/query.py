@@ -13,41 +13,81 @@ from typing import Any, Dict, List, Optional, Union
 # ─── Query constructors ─────────────────────────────────────────────
 
 
+def _quote(value: str) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _vector_to_dsl(vector: List[float]) -> str:
+    return f"[{', '.join(str(v) for v in vector)}]"
+
+
 def insert(stream: str, key: str, value: Any) -> str:
-    val = json.dumps(value)
-    return f'from("{stream}").insert("{key}", {val})'
+    val = _json(value)
+    return f"from({_quote(stream)}).insert({_quote(key)}, {val})"
 
 
 def upsert(stream: str, key: str, value: Any) -> str:
-    val = json.dumps(value)
-    return f'from("{stream}").upsert("{key}", {val})'
+    val = _json(value)
+    return f"from({_quote(stream)}).upsert({_quote(key)}, {val})"
 
 
 def update(stream: str, key: str, value: Any) -> str:
-    val = json.dumps(value)
-    return f'from("{stream}").update("{key}", {val})'
+    val = _json(value)
+    return f"from({_quote(stream)}).update({_quote(key)}, {val})"
 
 
 def delete(stream: str, key: str) -> str:
-    return f'from("{stream}").delete("{key}")'
+    return f"from({_quote(stream)}).delete({_quote(key)})"
 
 
 def clear(stream: str) -> str:
-    return f'from("{stream}").empty()'
+    return f"from({_quote(stream)}).empty()"
 
 
 def drop(stream: str) -> str:
-    return f'from("{stream}").drop()'
+    return f"drop({_quote(stream)})"
 
 
 def insert_batch(stream: str, batch: List[tuple]) -> str:
-    items = ", ".join(f'("{k}", {json.dumps(v)})' for k, v in batch)
-    return f'from("{stream}").insert_batch([{items}])'
+    items = ", ".join(f"[{_quote(k)}, {_json(v)}]" for k, v in batch)
+    return f"from({_quote(stream)}).insert([{items}])"
 
 
 def upsert_batch(stream: str, batch: List[tuple]) -> str:
-    items = ", ".join(f'("{k}", {json.dumps(v)})' for k, v in batch)
-    return f'from("{stream}").upsert_batch([{items}])'
+    items = ", ".join(f"[{_quote(k)}, {_json(v)}]" for k, v in batch)
+    return f"from({_quote(stream)}).upsert([{items}])"
+
+
+def remember(stream: str, memory: Dict[str, Any]) -> str:
+    return f"from({_quote(stream)}).remember({_json(memory)})"
+
+
+def forget(stream: str, memory_id: str) -> str:
+    return f"from({_quote(stream)}).forget({_quote(memory_id)})"
+
+
+def recall(stream: str, embedding: List[float], k: int) -> str:
+    return f"from({_quote(stream)}) | recall({_vector_to_dsl(embedding)}, {k})"
+
+
+def explain(query: str) -> str:
+    return f"explain('{query}')"
+
+
+def backup(name: str) -> str:
+    return f"backup({_quote(name)})"
+
+
+def shred_tenant(tenant: str) -> str:
+    return f"shred_tenant({_quote(tenant)})"
+
+
+def rotate_tenant_key(tenant: str) -> str:
+    return f"rotate_tenant_key({_quote(tenant)})"
 
 
 def list_streams() -> str:
@@ -263,6 +303,27 @@ class Pipeline:
         )
         return self
 
+    def vector_search(
+        self, field: str, query_vector: List[int], top_k: int
+    ) -> "Pipeline":
+        self._stages.append(
+            {
+                "kind": "VectorSearch",
+                "field": field,
+                "query_vector": query_vector,
+                "top_k": top_k,
+            }
+        )
+        return self
+
+    def recall(self, query: List[float], k: int) -> "Pipeline":
+        self._stages.append({"kind": "Recall", "query": query, "k": k})
+        return self
+
+    def history(self) -> "Pipeline":
+        self._stages.append({"kind": "History"})
+        return self
+
     # ─── Build variants ────────────────────────────────────────────
 
     def build(self) -> str:
@@ -275,11 +336,11 @@ class Pipeline:
         return self.build() + " .listen()"
 
     def build_update(self, update_value: Any) -> str:
-        val = json.dumps(update_value)
-        return f"{self.build()} | update({val})"
+        val = _json(update_value)
+        return f"{self.build()} .update({val})"
 
     def build_delete(self) -> str:
-        return f"{self.build()} | delete()"
+        return f"{self.build()} .delete()"
 
     # ─── DSL serialization ─────────────────────────────────────────
 
@@ -287,14 +348,21 @@ class Pipeline:
     def _stage_to_dsl(stage: dict) -> str:
         kind = stage.get("kind", "")
         if kind == "From":
-            return f'from("{stage["stream_name"]}")'
+            return f"from({_quote(stage['stream_name'])})"
         elif kind == "Filter":
             return f"filter({Pipeline._filter_expr_to_dsl(stage['expr'])})"
         elif kind == "VectorFilter":
-            vec = ", ".join(str(v) for v in stage["query_vector"])
-            return f'vector_filter("{stage["field"]}", [{vec}], {stage["threshold"]})'
+            vec = _vector_to_dsl(stage["query_vector"])
+            return f"vector_filter({stage['field']}, {vec}, {stage['threshold']})"
+        elif kind == "VectorSearch":
+            vec = _vector_to_dsl(stage["query_vector"])
+            return f"vector_search({stage['field']}, {vec}, {stage['top_k']})"
+        elif kind == "Recall":
+            return f"recall({_vector_to_dsl(stage['query'])}, {stage['k']})"
+        elif kind == "History":
+            return "history()"
         elif kind == "Get":
-            return f'get("{stage["key"]}")'
+            return f"get({_quote(stage['key'])})"
         elif kind == "Map":
             return f"map({', '.join(stage['projections'])})"
         elif kind == "Window":
@@ -305,24 +373,36 @@ class Pipeline:
             return "count()"
         elif kind == "Sort":
             direction = "desc" if stage.get("descending") else "asc"
-            return f"sort({stage['field']} {direction})"
+            return f"sort({stage['field']}, {direction})"
         elif kind == "Page":
             return f"page({stage['page_number']}, {stage['page_size']})"
         elif kind == "PageCursor":
-            return f'page_cursor("{stage["cursor"]}", {stage["page_size"]})'
+            return f"page(cursor({_quote(stage['cursor'])}), {stage['page_size']})"
         elif kind == "Group":
-            return f"group({stage['field']}, {', '.join(stage['aggregations'])})"
+            aggregations = [
+                agg if "(" in agg else f"{agg}()" for agg in stage["aggregations"]
+            ]
+            return f"group({stage['field']}, {', '.join(aggregations)})"
         elif kind == "Correlate":
-            return f'correlate("{stage["source_stream"]}", {stage["join_key"]}, {stage["within_ms"]})'
+            return (
+                f"correlate({_quote(stage['source_stream'])}, "
+                f"{_quote(stage['join_key'])}, within: {stage['within_ms']})"
+            )
         elif kind == "Chain":
-            return f'chain("{stage["target_stream"]}", {stage["join_key"]})'
+            return f"chain({_quote(stage['target_stream'])}, {_quote(stage['join_key'])})"
         elif kind == "Distinct":
             return f"distinct({stage['field']})"
         elif kind == "Enrich":
-            return f'enrich("{stage["source_stream"]}", {stage["join_key"]})'
+            return f"enrich({_quote(stage['source_stream'])}, {_quote(stage['join_key'])})"
         elif kind == "Sequence":
-            steps = ", ".join(Pipeline._filter_expr_to_dsl(s) for s in stage["steps"])
-            return f"sequence([{steps}], {stage['within_ms']})"
+            steps = stage["steps"]
+            body = ", ".join(
+                Pipeline._filter_expr_to_dsl(step)
+                if i == 0
+                else f"then: {Pipeline._filter_expr_to_dsl(step)}"
+                for i, step in enumerate(steps)
+            )
+            return f"sequence({body}, within: {stage['within_ms']})"
         else:
             return f"{kind}()"
 
@@ -344,9 +424,9 @@ class Pipeline:
         if v is None:
             return "null"
         if isinstance(v, str):
-            return f'"{v}"'
+            return _quote(v)
         if isinstance(v, (int, float, bool)):
             return str(v).lower() if isinstance(v, bool) else str(v)
         if isinstance(v, (list, tuple)):
             return f"[{', '.join(Pipeline._value_to_dsl(item) for item in v)}]"
-        return json.dumps(v)
+        return _json(v)
