@@ -1,6 +1,26 @@
 # @livendb/liven-client (Python)
 
-[![PyPI version](https://img.shields.io/pypi/v/liven-client?logo=pypi)](https://pypi.org/project/liven-client/)
+<p align="center">
+  <a href="https://github.com/livendb/liven/actions/workflows/build.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/livendb/liven/build.yml?branch=main&label=Build&logo=github" alt="Build">
+  </a>
+  <a href="https://github.com/livendb/liven/pkgs/container/liven">
+    <img src="https://img.shields.io/badge/ghcr.io-liven-blue?logo=docker" alt="GHCR">
+  </a>
+  <a href="https://crates.io/crates/liven">
+    <img src="https://img.shields.io/crates/v/liven?logo=rust&label=crates.io" alt="crates.io">
+  </a>
+  <a href="https://www.npmjs.com/package/@livendb/liven-client">
+    <img src="https://img.shields.io/npm/v/@livendb/liven-client?logo=npm" alt="npm">
+  </a>
+  <a href="https://pypi.org/project/liven-client">
+    <img src="https://img.shields.io/pypi/v/liven-client?logo=pypi" alt="PyPi">
+  </a>
+  <a href="https://pkg.go.dev/github.com/livendb/liven-go">
+    <img src="https://pkg.go.dev/badge/github.com/livendb/liven-go.svg" alt="Go">
+  </a>
+</p>
+
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Python client SDK for [LivenDB](https://livendb.com)
