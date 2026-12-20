@@ -160,17 +160,22 @@ Memory commands work on the default namespace; the stream is usually `memories`.
 Pass embeddings from your own model as a list of floats.
 
 ```python
-# Remember (id is optional)
-client.remember("memories", {
+# Remember (id is optional) — returns an object record with {id}
+remembered = client.remember("memories", {
     "id": "m1",
     "text": "prefers email",
     "embedding": [0.12, -0.4, 0.33],
     "metadata": {"user": "u_123"},
     "ttl": 86_400_000,  # optional, milliseconds
 })
+memory_id = remembered[0].field("id")
 
-# Recall by meaning (best first, each hit carries _score)
+# Recall by meaning (best first). Each hit is an object record with the stored
+# fields plus _score — use field() to read plain Python values.
 hits = client.recall("memories", [0.12, -0.4, 0.33], 5)
+text = hits[0].field("text")
+score = hits[0].field("_score")
+metadata = hits[0].field("metadata")  # {"user": "u_123"}
 
 # Recall, then filter and limit with the Pipeline builder
 for_user = client.run(
@@ -183,8 +188,9 @@ for_user = client.run(
 # Versions of a memory, including the forget tombstone
 versions = client.history("memories")
 
-# Forget a memory
-client.forget("memories", "m1")
+# Forget a memory — returns an object record with {id, forgotten}
+forgotten = client.forget("memories", "m1")
+was_forgotten = forgotten[0].field("forgotten")  # True
 ```
 
 ### 9. Vector Search
