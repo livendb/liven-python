@@ -52,6 +52,8 @@ pip install liven-client
 
 Requires Python 3.9+.
 
+Requires liven 0.3.0 or later for object memory results (older servers still work through the string fallback).
+
 ## Quick Start
 
 ### 1. Connect
