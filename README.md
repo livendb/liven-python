@@ -239,7 +239,7 @@ results = client.query('from("users") | count()')
 
 ```bash
 # Install dependencies
-pip install -e .
+pip install -e ".[test]"
 
 # Run the demo
 python examples/demo.py
@@ -247,7 +247,13 @@ python examples/demo.py --key your-api-key
 
 # Run tests
 python -m pytest
+
+# Run the memory integration test against a live server
+LIVEN_TEST_ADDR=127.0.0.1:43121 python -m pytest
 ```
+
+Unit tests run without a server. Integration tests skip unless `LIVEN_TEST_ADDR`
+points at a reachable LivenDB server.
 
 ## License
 

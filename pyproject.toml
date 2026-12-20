@@ -29,5 +29,10 @@ dependencies = [
     "msgpack>=1.0.0",
 ]
 
+[project.optional-dependencies]
+test = [
+    "pytest>=7",
+]
+
 [tool.setuptools.packages.find]
 include = ["liven_py*"]
