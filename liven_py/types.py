@@ -157,16 +157,15 @@ class LivenRecord:
             sub = inner.get(name)
             if sub is None:
                 return None
-            st = sub.get("type")
-            if st in ("String", "Int", "UInt", "Float", "Bool"):
-                return sub.get("value")
-            return sub
+            return _data_value_to_plain(sub)
         if dv.get("type") == "String":
             try:
                 obj = json.loads(dv.get("value", "{}"))
             except (json.JSONDecodeError, TypeError):
                 return dv.get("value")
-            return obj.get(name)
+            if isinstance(obj, dict):
+                return obj.get(name)
+            return None
         if dv.get("type") in ("Int", "UInt"):
             return dv.get("value")
         if dv.get("type") == "Float":
@@ -174,6 +173,29 @@ class LivenRecord:
         if dv.get("type") == "Bool":
             return dv.get("value")
         return None
+
+
+def _data_value_to_plain(dv: Any) -> Any:
+    """Convert a DataValue dict to a plain Python value."""
+    if not isinstance(dv, dict):
+        return dv
+    t = dv.get("type")
+    v = dv.get("value")
+    if t in ("String", "Int", "UInt", "Float", "Bool"):
+        return v
+    if t == "Null":
+        return None
+    if t == "Array":
+        return [_data_value_to_plain(item) for item in (v or [])]
+    if t == "Vector":
+        return list(v or [])
+    if t == "Binary":
+        return v
+    if t == "Object":
+        if isinstance(v, dict):
+            return {k: _data_value_to_plain(child) for k, child in v.items()}
+        return v
+    return v
 
 
 # ─── Frame ─────────────────────────────────────────────────────────────
