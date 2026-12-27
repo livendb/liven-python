@@ -52,7 +52,7 @@ pip install liven-client
 
 Requires Python 3.9+.
 
-Verified against **LivenDB 0.5.0**. Older server releases were not tested.
+Verified against **LivenDB 0.6.0**. Older server releases were not tested.
 
 ## Quick Start
 
@@ -301,7 +301,7 @@ python examples/demo.py --key your-api-key
 # Run tests
 python -m pytest
 
-# Run native and memory integration tests against an isolated 0.5.0 server
+# Run native and memory integration tests against an isolated 0.6.0 server
 LIVEN_TEST_ADDR=127.0.0.1:43121 python -m pytest
 ```
 
