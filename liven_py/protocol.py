@@ -13,18 +13,21 @@ Frame format:
 from __future__ import annotations
 
 import struct
-from typing import Optional, Tuple
 
 import msgpack
 
-from .types import LivenFrame, LivenRecord
+from .types import LivenFrame, signed_byte
 
 PROTOCOL_VERSION = 0x01
 DISCRIMINATOR_MSGPACK = 0x02
 DISCRIMINATOR_VECTOR = 0x03
 
-# Header size: version(1) + length(4) = 5 bytes
 HEADER_SIZE = 5
+MAX_FRAME_SIZE = 1024 ** 3  # Same receive cap as the Rust client.
+
+
+class FrameEOF(ConnectionError):
+    """Peer closed at a frame boundary."""
 
 
 def encode_frame(frame: LivenFrame) -> bytes:
@@ -45,57 +48,38 @@ def encode_frame(frame: LivenFrame) -> bytes:
 
 
 def read_frame(sock) -> LivenFrame:
-    """Read one complete frame from a socket.
-    Blocks until a full frame is received."""
-    # Read at least the 5-byte header
-    header = _recv_exact(sock, HEADER_SIZE)
-    version = header[0]
-    (payload_len,) = struct.unpack("!I", header[1:5])
-
-    payload = _recv_exact(sock, payload_len)
-
-    if version != PROTOCOL_VERSION:
-        # Legacy v0: 4-byte length prefix, no version/discriminator
-        return _decode_v0(payload)
-
-    return _decode_payload(payload)
+    """Read one complete frame without consuming the next one."""
+    version = _recv_exact(sock, 1, boundary=True)[0]
+    if version == PROTOCOL_VERSION:
+        length = int.from_bytes(_recv_exact(sock, 4), "big")
+    elif version == 0:
+        # Legacy v0: high byte zero, length below 16 MiB.
+        length = int.from_bytes(_recv_exact(sock, 3), "big")
+    else:
+        raise ValueError("Unknown native protocol version")
+    if not 0 < length <= MAX_FRAME_SIZE:
+        raise ValueError("Invalid native frame length")
+    return _decode_payload(_recv_exact(sock, length), legacy=version == 0)
 
 
-def _recv_exact(sock, n: int) -> bytes:
-    """Receive exactly n bytes from a socket."""
+def _recv_exact(sock, size: int, *, boundary: bool = False) -> bytes:
     buf = bytearray()
-    while len(buf) < n:
-        chunk = sock.recv(n - len(buf))
+    while len(buf) < size:
+        chunk = sock.recv(min(size - len(buf), 65536))
         if not chunk:
-            raise ConnectionError("Connection closed")
+            if boundary and not buf:
+                raise FrameEOF("Connection closed")
+            raise ConnectionError("Connection closed inside a frame")
         buf.extend(chunk)
     return bytes(buf)
 
 
-def _decode_payload(payload: bytes) -> LivenFrame:
-    """Decode a v1 frame payload (after header)."""
-    if not payload:
-        raise ValueError("Empty frame payload")
-
+def _decode_payload(payload: bytes, *, legacy: bool) -> LivenFrame:
     discriminator = payload[0]
-    data = payload[1:]
-
     if discriminator == DISCRIMINATOR_VECTOR:
-        return LivenFrame(type="Vector", values=list(data))
-
-    if discriminator != DISCRIMINATOR_MSGPACK:
-        # Try legacy v0 fallback
-        try:
-            decoded = msgpack.unpackb(payload)
-            return LivenFrame.from_wire(decoded)
-        except Exception:
-            raise ValueError(f"Unknown discriminator: {discriminator}")
-
-    decoded = msgpack.unpackb(data)
-    return LivenFrame.from_wire(decoded)
-
-
-def _decode_v0(payload: bytes) -> LivenFrame:
-    """Decode a legacy v0 frame (payload = full msgpack data)."""
-    decoded = msgpack.unpackb(payload)
-    return LivenFrame.from_wire(decoded)
+        return LivenFrame(type="Vector", values=[signed_byte(n) for n in payload[1:]])
+    if discriminator == DISCRIMINATOR_MSGPACK:
+        payload = payload[1:]
+    elif not legacy:
+        raise ValueError("Unknown native frame discriminator")
+    return LivenFrame.from_wire(msgpack.unpackb(payload))

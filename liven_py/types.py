@@ -33,6 +33,16 @@ Internal DataValue format:
 """
 
 
+def signed_byte(value: int) -> int:
+    return ((value + 128) & 0xFF) - 128
+
+
+def _sequence_id(value: Any) -> int:
+    if type(value) is not int or not 0 <= value < 2**64:
+        raise ValueError("Invalid native sequence ID")
+    return value
+
+
 def normalize_data_value(raw: Any) -> DataValue:
     """Convert a decoded msgpack value (rmp_serde externally tagged)
     to our internal {type, value} format."""
@@ -77,7 +87,7 @@ def normalize_data_value(raw: Any) -> DataValue:
             }
         return {"type": "Null"}
     elif variant == "Vector":
-        return {"type": "Vector", "value": [int(n) & 0xFF for n in inner]}
+        return {"type": "Vector", "value": [signed_byte(n) for n in inner]}
     else:
         return {"type": "String", "value": json.dumps(raw)}
 
@@ -105,7 +115,7 @@ def denormalize_data_value(dv: DataValue) -> Any:
     elif t == "Object":
         return {"Object": {k: denormalize_data_value(v) for k, v in v.items()}}
     elif t == "Vector":
-        return {"Vector": [int(n) & 0xFF for n in v]}
+        return {"Vector": [signed_byte(n) for n in v]}
     else:
         return {"String": json.dumps(dv)}
 
@@ -128,7 +138,7 @@ class LivenRecord:
         """Parse a record from wire format (tuple or dict)."""
         if isinstance(raw, (list, tuple)) and len(raw) >= 7:
             return LivenRecord(
-                sequence_id=int(raw[0]),
+                sequence_id=_sequence_id(raw[0]),
                 timestamp=int(raw[1]),
                 type_tag=int(raw[2]),
                 flags=int(raw[3]),
@@ -138,7 +148,7 @@ class LivenRecord:
             )
         if isinstance(raw, dict):
             return LivenRecord(
-                sequence_id=int(raw.get("sequence_id", 0)),
+                sequence_id=_sequence_id(raw.get("sequence_id")),
                 timestamp=int(raw.get("timestamp", 0)),
                 type_tag=int(raw.get("type_tag", 0)),
                 flags=int(raw.get("flags", 0)),
@@ -146,7 +156,7 @@ class LivenRecord:
                 key=str(raw.get("key", "")),
                 value=normalize_data_value(raw.get("value")),
             )
-        return LivenRecord()
+        raise ValueError("Invalid native record")
 
     def field(self, name: str) -> Any:
         """Extract a field from the record's value.
@@ -217,12 +227,12 @@ class LivenFrame:
         Handles serde externally tagged enum format."""
         if raw == "Ok":
             return LivenFrame(type="Ok")
-        if not isinstance(raw, dict):
-            raise ValueError(f"Unknown frame: {raw!r}")
+        if not isinstance(raw, dict) or len(raw) != 1:
+            raise ValueError("Unknown native frame")
         # Externally tagged: {"VariantName": value}
-        if "Query" in raw:
+        if isinstance(raw.get("Query"), str):
             return LivenFrame(type="Query", query=str(raw["Query"]))
-        if "Records" in raw:
+        if isinstance(raw.get("Records"), list):
             raw_records = raw["Records"]
             records = (
                 [LivenRecord.from_wire(r) for r in raw_records] if raw_records else []
@@ -230,6 +240,10 @@ class LivenFrame:
             return LivenFrame(type="Records", records=records)
         if "Connect" in raw:
             c = raw["Connect"]
+            if isinstance(c, (tuple, list)):
+                c = dict(zip(("client_id", "protocol_version"), c))
+            if not isinstance(c, dict) or not isinstance(c.get("client_id"), str):
+                raise ValueError("Invalid Connect frame")
             return LivenFrame(
                 type="Connect",
                 client_id=str(c.get("client_id", "")),
@@ -237,11 +251,11 @@ class LivenFrame:
                 if c.get("protocol_version")
                 else None,
             )
-        if "Err" in raw:
+        if isinstance(raw.get("Err"), str):
             return LivenFrame(type="Err", message=str(raw["Err"]))
         if "Vector" in raw:
             return LivenFrame(type="Vector", values=list(raw["Vector"]))
-        raise ValueError(f"Unknown frame: {raw!r}")
+        raise ValueError("Unknown native frame")
 
     def to_wire(self) -> Any:
         """Convert to msgpack-serializable format (serde externally tagged)."""

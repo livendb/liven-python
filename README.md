@@ -52,21 +52,44 @@ pip install liven-client
 
 Requires Python 3.9+.
 
-Requires liven 0.3.0 or later for object memory results (older servers still work through the string fallback).
+Verified against **LivenDB 0.5.0**. Older server releases were not tested.
 
 ## Quick Start
 
 ### 1. Connect
 
 ```python
+import os
 from liven_py import LivenClient
 
-# Default port is 43121
-client = LivenClient.connect("localhost")
-
-# With authentication key
-client = LivenClient.connect("localhost:43121?auth_key=your-api-key")
+with LivenClient.connect("127.0.0.1", auth_key=os.environ["LIVEN_AUTH_KEY"]) as client:
+    print(client.streams())
 ```
+
+The default port is `43121`. Omitting the key makes a plaintext, unauthenticated
+connection; the legacy `?auth_key=` form remains supported. Pass credentials
+separately and use plaintext only on trusted transports. For native ZTNA/mTLS:
+
+```python
+with LivenClient.connect_tls(
+    "127.0.0.1:43121",
+    cafile="ca.pem",
+    certfile="client.pem",
+    keyfile="client-key.pem",
+    server_hostname="liven.example.internal",  # must match the certificate
+) as client:
+    print(client.status())
+```
+
+TLS checks server trust and identity, never falls back to plaintext and does
+not send an auth-key frame. The server must authorize the client certificate
+for ZTNA. The client is synchronous: one operation owns a connection at a time;
+overlapping requests are rejected. `timeout` controls socket I/O (10 seconds by
+default), not an end-to-end query deadline. `close()` interrupts pending I/O.
+A transport failure, timeout or interruption closes the connection; a write can
+already have committed even if its reply was lost. No operation is retried.
+Valid server errors retain their message and `LivenServerError.code`, leaving a
+synchronized connection reusable. Single and batch writes wait for server replies.
 
 ### 2. CRUD Operations
 
@@ -179,12 +202,9 @@ text = hits[0].field("text")
 score = hits[0].field("_score")
 metadata = hits[0].field("metadata")  # {"user": "u_123"}
 
-# Recall, then filter and limit with the Pipeline builder
-for_user = client.run(
-    Pipeline.from_stream("memories")
-        .recall([0.12, -0.4, 0.33], 20)
-        .filter(Filter.field("metadata.user").eq("u_123"))
-        .limit(5)
+# Apply the predicate inside approximate top-k recall.
+for_user = client.recall_filtered(
+    "memories", [0.12, -0.4, 0.33], 5, Filter.field("metadata.user").eq("u_123")
 )
 
 # Versions of a memory, including the forget tombstone
@@ -211,10 +231,35 @@ memory `recall()` instead.
 ### 10. Live Subscriptions
 
 ```python
-client.run_listen(
-    Pipeline.from_stream("alerts").filter(Filter.field("priority").eq("critical"))
-)
+from contextlib import closing
+
+pipeline = Pipeline.from_stream("alerts").filter(Filter.field("priority").eq("critical"))
+with LivenClient.connect("127.0.0.1", auth_key=os.environ["LIVEN_AUTH_KEY"]) as subscriber:
+    with closing(subscriber.subscribe(pipeline, after=last_processed_sequence)) as feed:
+        for event in feed:
+            handle(event)
+            last_processed_sequence = event.sequence_id  # checkpoint after processing
 ```
+
+- `listen(stream)` follows new events only. `subscribe(pipeline)` sends an
+  initial matching-state scan then follows live; this scan is not atomic and
+  its rows are not resume checkpoints. `listen_after(stream, cursor)` and
+  `subscribe(pipeline, after=cursor)` replay retained events strictly above the
+  cursor before following live. Only `from`, `filter`, `get`, and `map` are live stages.
+- The generator sends on first iteration. There is no separate subscription
+  acceptance or replay-complete frame. Once started, the subscription owns the
+  connection; use a different client for queries or writes. Close the generator
+  (e.g. with `closing`) on early exit, or close the client to interrupt a pending
+  read. Subscriptions default to blocking indefinitely; set `timeout` to bound
+  idle I/O. Terminal errors raise once and close the connection.
+- Python integers retain full `u64` sequence precision. Checkpoint the last
+  fully processed event for the same query and visibility. Filtered IDs need
+  not be contiguous; the server lag cursor is not a client acknowledgement.
+  A slow consumer can be disconnected with a lag error; missing retained
+  history, a future cursor, or exceeding the replay output limit can reject
+  replay. There is no automatic reconnection or exactly-once delivery.
+- `run_listen` is a deprecated one-response helper and closes its connection.
+  Use `subscribe` for continuous delivery.
 
 ### 11. Administration
 
@@ -256,12 +301,16 @@ python examples/demo.py --key your-api-key
 # Run tests
 python -m pytest
 
-# Run the memory integration test against a live server
+# Run native and memory integration tests against an isolated 0.5.0 server
 LIVEN_TEST_ADDR=127.0.0.1:43121 python -m pytest
 ```
 
 Unit tests run without a server. Integration tests skip unless `LIVEN_TEST_ADDR`
 points at a reachable LivenDB server.
+
+For mTLS integration tests, set `LIVEN_TEST_TLS_ADDR`, `LIVEN_TEST_TLS_CA`,
+`LIVEN_TEST_TLS_CERT` and `LIVEN_TEST_TLS_KEY` to an isolated ZTNA listener
+and authorized PEM credentials.
 
 ## License
 

@@ -15,12 +15,13 @@ Usage::
 """
 
 from . import query as Q
-from .client import LivenClient
+from .client import LivenClient, LivenServerError
 from .query import FieldFilter, Filter, Pipeline
 from .types import DataValue, LivenFrame, LivenRecord, MemoryInput
 
 __all__ = [
     "LivenClient",
+    "LivenServerError",
     "Pipeline",
     "Filter",
     "FieldFilter",

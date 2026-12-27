@@ -8,20 +8,36 @@ receives standard LIVEN DSL strings over the wire.
 from __future__ import annotations
 
 import json
+import math
 from typing import Any, Dict, List, Optional, Union
 
 # ─── Query constructors ─────────────────────────────────────────────
 
 
 def _quote(value: str) -> str:
-    return json.dumps(value, ensure_ascii=False)
+    return json.dumps(value, ensure_ascii=False, allow_nan=False)
 
 
 def _json(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False)
+    return json.dumps(value, ensure_ascii=False, allow_nan=False)
+
+
+def _cursor(after: int) -> str:
+    if type(after) is not int or not 0 <= after < 2**64:
+        raise ValueError("Expected an unsigned 64-bit sequence ID")
+    return f"after({after})"
+
+
+def tail(stream: str, after: Optional[int] = None) -> str:
+    args = _quote(stream)
+    if after is not None:
+        args += f", {_cursor(after)}"
+    return f"tail({args})"
 
 
 def _vector_to_dsl(vector: List[float]) -> str:
+    if not all(type(v) in (int, float) and math.isfinite(v) for v in vector):
+        raise ValueError("Expected a finite numeric vector")
     return f"[{', '.join(str(v) for v in vector)}]"
 
 
@@ -316,8 +332,8 @@ class Pipeline:
         )
         return self
 
-    def recall(self, query: List[float], k: int) -> "Pipeline":
-        self._stages.append({"kind": "Recall", "query": query, "k": k})
+    def recall(self, query: List[float], k: int, filter: Optional[Filter] = None) -> "Pipeline":
+        self._stages.append({"kind": "Recall", "query": query, "k": k, "filter": filter.build() if filter is not None else None})
         return self
 
     def history(self) -> "Pipeline":
@@ -332,8 +348,8 @@ class Pipeline:
         parts = [self._stage_to_dsl(s) for s in self._stages]
         return " | ".join(parts)
 
-    def build_listen(self) -> str:
-        return self.build() + " .listen()"
+    def build_listen(self, after: Optional[int] = None) -> str:
+        return self.build() + f" .listen({_cursor(after) if after is not None else ''})"
 
     def build_update(self, update_value: Any) -> str:
         val = _json(update_value)
@@ -358,13 +374,15 @@ class Pipeline:
             vec = _vector_to_dsl(stage["query_vector"])
             return f"vector_search({stage['field']}, {vec}, {stage['top_k']})"
         elif kind == "Recall":
-            return f"recall({_vector_to_dsl(stage['query'])}, {stage['k']})"
+            predicate = stage.get("filter")
+            suffix = f", {Pipeline._filter_expr_to_dsl(predicate)}" if predicate is not None else ""
+            return f"recall({_vector_to_dsl(stage['query'])}, {stage['k']}{suffix})"
         elif kind == "History":
             return "history()"
         elif kind == "Get":
             return f"get({_quote(stage['key'])})"
         elif kind == "Map":
-            return f"map({', '.join(stage['projections'])})"
+            return f"map({', '.join(_quote(p) for p in stage['projections'])})"
         elif kind == "Window":
             return f"window({stage['duration_ms']}, {stage['strategy']})"
         elif kind == "Limit":
@@ -412,9 +430,9 @@ class Pipeline:
         if kind == "Simple":
             return f"{expr['field']} {expr['operator']} {Pipeline._value_to_dsl(expr['value'])}"
         elif kind == "And":
-            return f"{Pipeline._filter_expr_to_dsl(expr['left'])} and {Pipeline._filter_expr_to_dsl(expr['right'])}"
+            return f"({Pipeline._filter_expr_to_dsl(expr['left'])}) and ({Pipeline._filter_expr_to_dsl(expr['right'])})"
         elif kind == "Or":
-            return f"{Pipeline._filter_expr_to_dsl(expr['left'])} or {Pipeline._filter_expr_to_dsl(expr['right'])}"
+            return f"({Pipeline._filter_expr_to_dsl(expr['left'])}) or ({Pipeline._filter_expr_to_dsl(expr['right'])})"
         elif kind == "Not":
             return f"not({Pipeline._filter_expr_to_dsl(expr['expr'])})"
         return ""
